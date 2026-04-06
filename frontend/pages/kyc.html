@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KYC — FinPay</title>
+<link rel="stylesheet" href="/static/css/app.css">
+<style>
+  .kyc-tier-card { display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:24px; }
+  .tier-item { background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:20px; }
+  .tier-item.active { border-color:var(--accent2);background:rgba(0,212,170,0.05); }
+  .tier-name { font-weight:700;margin-bottom:4px; }
+  .tier-limit { font-size:0.8rem;color:var(--text2); }
+  .tier-features { margin-top:12px;font-size:0.8rem;color:var(--text3); }
+  .tier-features li { margin-bottom:4px; }
+  .upload-zone { border:2px dashed var(--border);border-radius:var(--radius);padding:28px;text-align:center;cursor:pointer;transition:all 0.2s; }
+  .upload-zone:hover { border-color:var(--accent);background:rgba(61,127,255,0.03); }
+  .upload-zone.has-file { border-color:var(--success);background:rgba(46,213,115,0.05); }
+  .upload-zone input[type=file] { display:none; }
+  .upload-zone .upload-icon { font-size:2.5rem;margin-bottom:8px; }
+  .doc-history { margin-top:24px; }
+</style>
+</head>
+<body>
+<div class="app-layout">
+  <div id="sidebar-root"></div>
+  <div class="main-content">
+    <div id="topbar-root"></div>
+    <div class="page-content">
+
+      <div style="margin-bottom:24px">
+        <h2>KYC Verification</h2>
+        <p>Verify your identity to unlock full transaction limits</p>
+      </div>
+
+      <!-- KYC Tier Info -->
+      <div class="kyc-tier-card">
+        <div class="tier-item" id="tier-basic">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+            <span style="font-size:1.2rem">🥉</span>
+            <div class="tier-name">Basic KYC</div>
+          </div>
+          <div class="tier-limit">Daily limit: ₹10,000</div>
+          <ul class="tier-features">
+            <li>✓ 1 government ID</li>
+            <li>✓ Standard transactions</li>
+          </ul>
+        </div>
+        <div class="tier-item" id="tier-full">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+            <span style="font-size:1.2rem">🥇</span>
+            <div class="tier-name">Full KYC</div>
+          </div>
+          <div class="tier-limit">Daily limit: ₹1,00,000</div>
+          <ul class="tier-features">
+            <li>✓ ID + selfie verification</li>
+            <li>✓ Higher limits</li>
+            <li>✓ Priority support</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Current Status -->
+      <div class="card" style="margin-bottom:24px" id="status-card">
+        <div class="card-header">
+          <h3>Current Status</h3>
+        </div>
+        <div id="kyc-status-display"><div class="loading-overlay"><div class="spinner"></div></div></div>
+      </div>
+
+      <!-- Submit KYC Form -->
+      <div class="card" id="submit-card">
+        <div class="card-header">
+          <h3>Submit Documents</h3>
+        </div>
+
+        <div class="grid-2">
+          <div class="form-group">
+            <label class="form-label">Document Type</label>
+            <select id="doc-type" class="form-control">
+              <option value="aadhaar">Aadhaar Card</option>
+              <option value="pan">PAN Card</option>
+              <option value="passport">Passport</option>
+              <option value="driving_license">Driving License</option>
+              <option value="voter_id">Voter ID</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Document Number</label>
+            <input type="text" id="doc-number" class="form-control" placeholder="e.g. ABCDE1234F">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Document Expiry (if applicable)</label>
+          <input type="date" id="doc-expiry" class="form-control">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Upload Document</label>
+          <div class="upload-zone" id="doc-zone" onclick="document.getElementById('doc-file').click()">
+            <input type="file" id="doc-file" accept="image/*,.pdf" onchange="previewFile('doc-zone','doc-file','doc-preview')">
+            <div class="upload-icon">📄</div>
+            <div style="font-size:0.9rem;font-weight:600;color:var(--text2)" id="doc-preview">Click to upload document image or PDF</div>
+            <div style="font-size:0.75rem;color:var(--text3);margin-top:4px">JPG, PNG, PDF up to 10MB</div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Upload Selfie with Document <span style="color:var(--text3)">(optional but recommended)</span></label>
+          <div class="upload-zone" id="selfie-zone" onclick="document.getElementById('selfie-file').click()">
+            <input type="file" id="selfie-file" accept="image/*" onchange="previewFile('selfie-zone','selfie-file','selfie-preview')">
+            <div class="upload-icon">🤳</div>
+            <div style="font-size:0.9rem;font-weight:600;color:var(--text2)" id="selfie-preview">Upload a selfie holding your document</div>
+            <div style="font-size:0.75rem;color:var(--text3);margin-top:4px">JPG, PNG up to 5MB</div>
+          </div>
+        </div>
+
+        <div class="form-error" id="kyc-err" style="margin-bottom:12px"></div>
+        <button class="btn btn-primary" onclick="submitKYC()" id="kyc-submit-btn">Submit for Verification</button>
+      </div>
+
+      <!-- History -->
+      <div class="doc-history card" style="margin-top:20px">
+        <div class="card-header"><h3>Submission History</h3></div>
+        <div id="kyc-history"><div class="loading-overlay"><div class="spinner"></div></div></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script src="/static/js/app.js"></script>
+<script ></script>
+<script>
+initPage('kyc', 'KYC Verification');
+
+function previewFile(zoneId, fileId, previewId) {
+  const file = document.getElementById(fileId).files[0];
+  if (!file) return;
+  document.getElementById(zoneId).classList.add('has-file');
+  document.getElementById(previewId).textContent = `✓ ${file.name} (${(file.size/1024).toFixed(0)} KB)`;
+}
+
+async function loadKYCStatus() {
+  try {
+    const data = await apiFetch('/kyc/status');
+    const statusEl = document.getElementById('kyc-status-display');
+    const submitCard = document.getElementById('submit-card');
+
+    // Highlight active tier
+    if (data.kyc_tier === 'full') document.getElementById('tier-full').classList.add('active');
+    else if (data.kyc_tier === 'basic') document.getElementById('tier-basic').classList.add('active');
+
+    statusEl.innerHTML = `
+      <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+        <div>
+          <div class="text-xs text-muted" style="margin-bottom:4px">KYC Status</div>
+          ${statusBadge(data.kyc_status)}
+        </div>
+        <div>
+          <div class="text-xs text-muted" style="margin-bottom:4px">KYC Tier</div>
+          ${statusBadge(data.kyc_tier)}
+        </div>
+        <div>
+          <div class="text-xs text-muted" style="margin-bottom:4px">Submissions</div>
+          <span class="font-bold text-sm">${data.documents.length}</span>
+        </div>
+      </div>
+    `;
+
+    // Hide form if approved
+    if (data.kyc_status === 'approved') {
+      submitCard.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-icon">✅</div>
+          <p>KYC is fully verified. You have ${data.kyc_tier} access.</p>
+        </div>`;
+    }
+
+    // History
+    const histEl = document.getElementById('kyc-history');
+    if (!data.documents.length) {
+      histEl.innerHTML = '<div class="empty-state"><div class="empty-icon">📄</div><p>No documents submitted yet</p></div>';
+    } else {
+      histEl.innerHTML = `
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Document Type</th><th>Status</th><th>Submitted</th><th>Rejection Reason</th></tr></thead>
+            <tbody>
+              ${data.documents.map(d => `
+                <tr>
+                  <td style="font-weight:600">${d.doc_type.replace(/_/g,' ').toUpperCase()}</td>
+                  <td>${statusBadge(d.status)}</td>
+                  <td style="font-size:0.8rem;color:var(--text3)">${fmtDateTime(d.created_at)}</td>
+                  <td style="font-size:0.8rem;color:var(--danger)">${d.rejection_reason || '—'}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>`;
+    }
+  } catch(e) { toast(e.message, 'error'); }
+}
+
+async function submitKYC() {
+  const docFile = document.getElementById('doc-file').files[0];
+  const selfieFile = document.getElementById('selfie-file').files[0];
+  const errEl = document.getElementById('kyc-err');
+  errEl.textContent = ''; errEl.classList.remove('show');
+
+  if (!docFile) { errEl.textContent = 'Please upload a document'; errEl.classList.add('show'); return; }
+
+  const btn = document.getElementById('kyc-submit-btn');
+  btn.disabled = true; btn.textContent = 'Submitting...';
+
+  const fd = new FormData();
+  fd.append('doc_type', document.getElementById('doc-type').value);
+  fd.append('doc_number', document.getElementById('doc-number').value.trim());
+  const expiry = document.getElementById('doc-expiry').value;
+  if (expiry) fd.append('expires_at', new Date(expiry).toISOString());
+  fd.append('document', docFile);
+  if (selfieFile) fd.append('selfie', selfieFile);
+
+  try {
+    const res = await fetch('/api/kyc/submit', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${getToken()}` },
+      body: fd
+    });
+    const data = await res.json();
+    if (!res.ok) { errEl.textContent = data.detail || 'Submission failed'; errEl.classList.add('show'); return; }
+    toast('KYC submitted! We will review within 24-48 hours.', 'success');
+    loadKYCStatus();
+  } catch(e) { errEl.textContent = e.message; errEl.classList.add('show'); }
+  finally { btn.disabled = false; btn.textContent = 'Submit for Verification'; }
+}
+
+loadKYCStatus();
+</script>
+</body>
+</html>

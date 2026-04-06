@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Transactions — FinPay</title>
+<link rel="stylesheet" href="/static/css/app.css">
+<style>
+  .filter-bar { display:flex;gap:10px;flex-wrap:wrap;margin-bottom:20px;align-items:center; }
+  .filter-bar select, .filter-bar input { background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 12px;color:var(--text);font-family:var(--font);font-size:0.85rem;outline:none; }
+  .filter-bar input { flex:1;min-width:180px; }
+  .txn-icon { width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1rem; }
+  .txn-icon.credit { background:rgba(46,213,115,0.1); }
+  .txn-icon.debit { background:rgba(255,71,87,0.1); }
+  .ref-id { font-family:var(--mono);font-size:0.75rem;color:var(--text3); }
+  .risk-bar { width:60px;height:6px;background:var(--bg3);border-radius:3px;display:inline-block;vertical-align:middle; }
+  .risk-fill { height:100%;border-radius:3px; }
+  .export-btn { margin-left:auto; }
+</style>
+</head>
+<body>
+<div class="app-layout">
+  <div id="sidebar-root"></div>
+  <div class="main-content">
+    <div id="topbar-root"></div>
+    <div class="page-content">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px">
+        <div>
+          <h2>Transaction History</h2>
+          <p style="font-size:0.85rem">All your financial activity</p>
+        </div>
+        <button class="btn btn-ghost btn-sm" onclick="exportCSV()">⬇ Export CSV</button>
+      </div>
+
+      <!-- Filters -->
+      <div class="filter-bar">
+        <input type="text" id="search" placeholder="Search by ref, username, description..." oninput="debounceLoad()">
+        <select id="filter-type" onchange="loadTxns(1)">
+          <option value="">All Types</option>
+          <option value="deposit">Deposit</option>
+          <option value="withdrawal">Withdrawal</option>
+          <option value="transfer_sent">Sent</option>
+          <option value="transfer_received">Received</option>
+        </select>
+        <select id="filter-status" onchange="loadTxns(1)">
+          <option value="">All Status</option>
+          <option value="completed">Completed</option>
+          <option value="pending">Pending</option>
+          <option value="held">Held</option>
+          <option value="failed">Failed</option>
+          <option value="reversed">Reversed</option>
+        </select>
+      </div>
+
+      <!-- Table -->
+      <div class="card" style="padding:0">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Type</th>
+                <th>Reference</th>
+                <th>Party</th>
+                <th>Amount</th>
+                <th>Fee</th>
+                <th>Balance After</th>
+                <th>Status</th>
+                <th>Risk</th>
+                <th>Date</th>
+              </tr>
+            </thead>
+            <tbody id="txn-tbody">
+              <tr><td colspan="9" style="text-align:center;padding:32px"><div class="spinner"></div></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div id="pagination" class="pagination" style="padding:16px"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/static/js/app.js"></script>
+<script ></script>
+<script>
+initPage('transactions', 'Transactions');
+
+let currentPage = 1;
+let allTxns = [];
+let debTimer;
+
+function debounceLoad() {
+  clearTimeout(debTimer);
+  debTimer = setTimeout(() => loadTxns(1), 400);
+}
+
+async function loadTxns(page = 1) {
+  currentPage = page;
+  const search = document.getElementById('search').value.trim();
+  const type = document.getElementById('filter-type').value;
+  const status = document.getElementById('filter-status').value;
+
+  let url = `/transactions/history?page=${page}&per_page=20`;
+  if (search) url += `&search=${encodeURIComponent(search)}`;
+  if (type) url += `&type=${type}`;
+  if (status) url += `&status=${status}`;
+
+  const tbody = document.getElementById('txn-tbody');
+  tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:32px"><div class="spinner"></div></td></tr>`;
+
+  try {
+    const data = await apiFetch(url);
+    allTxns = data.items || [];
+
+    if (!allTxns.length) {
+      tbody.innerHTML = `<tr><td colspan="9"><div class="empty-state"><div class="empty-icon">↕️</div><p>No transactions found</p></div></td></tr>`;
+      document.getElementById('pagination').innerHTML = '';
+      return;
+    }
+
+    tbody.innerHTML = allTxns.map(t => {
+      const sign = txnSign(t.type);
+      const cls = txnClass(t.type);
+      const icon = { deposit:'💰', withdrawal:'🏦', transfer_sent:'↗️', transfer_received:'↙️', refund:'↩️' }[t.type] || '💱';
+      const risk = t.risk_score || 0;
+      const riskColor = risk >= 70 ? '#ff4757' : risk >= 40 ? '#f7b731' : '#2ed573';
+      const flagged = t.is_flagged ? '<span title="Flagged" style="color:var(--danger)">🚩</span>' : '';
+
+      return `<tr>
+        <td>
+          <div style="display:flex;align-items:center;gap:8px">
+            <div class="txn-icon ${cls}">${icon}</div>
+            <span style="font-size:0.85rem;font-weight:600;color:var(--text)">${txnTypeLabel(t.type)}</span>
+            ${flagged}
+          </div>
+        </td>
+        <td><span class="ref-id">${t.reference_id}</span></td>
+        <td style="color:var(--text2);font-size:0.85rem">${t.counterparty_username || '—'}</td>
+        <td><span class="amount ${cls}">${sign}${fmtMoney(t.amount)}</span></td>
+        <td style="color:var(--text3);font-size:0.8rem">${t.fee ? fmtMoney(t.fee) : '—'}</td>
+        <td style="font-family:var(--mono);font-size:0.85rem">${fmtMoney(t.balance_after)}</td>
+        <td>${statusBadge(t.status)}</td>
+        <td>
+          <div style="display:flex;align-items:center;gap:6px">
+            <div class="risk-bar"><div class="risk-fill" style="width:${risk}%;background:${riskColor}"></div></div>
+            <span style="font-size:0.7rem;color:var(--text3)">${risk.toFixed(0)}</span>
+          </div>
+        </td>
+        <td style="font-size:0.8rem;color:var(--text3);white-space:nowrap">${fmtDateTime(t.created_at)}</td>
+      </tr>`;
+    }).join('');
+
+    // Pagination
+    renderPagination(data.page, data.pages);
+
+  } catch(e) {
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--danger);padding:20px">${e.message}</td></tr>`;
+  }
+}
+
+function renderPagination(page, pages) {
+  const el = document.getElementById('pagination');
+  if (pages <= 1) { el.innerHTML = ''; return; }
+  let html = '';
+  if (page > 1) html += `<button class="page-btn" onclick="loadTxns(${page-1})">‹</button>`;
+  for (let i = Math.max(1,page-2); i <= Math.min(pages,page+2); i++) {
+    html += `<button class="page-btn ${i===page?'active':''}" onclick="loadTxns(${i})">${i}</button>`;
+  }
+  if (page < pages) html += `<button class="page-btn" onclick="loadTxns(${page+1})">›</button>`;
+  el.innerHTML = html;
+}
+
+function exportCSV() {
+  if (!allTxns.length) { toast('No data to export', 'warning'); return; }
+  const headers = ['Reference','Type','Amount','Fee','Net','Balance After','Status','Counterparty','Date'];
+  const rows = allTxns.map(t => [
+    t.reference_id, t.type, t.amount, t.fee, t.net_amount,
+    t.balance_after, t.status, t.counterparty_username || '',
+    new Date(t.created_at).toISOString()
+  ]);
+  const csv = [headers, ...rows].map(r => r.map(v => `"${v}"`).join(',')).join('\n');
+  const blob = new Blob([csv], {type:'text/csv'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'finpay_transactions.csv'; a.click();
+}
+
+loadTxns(1);
+</script>
+</body>
+</html>

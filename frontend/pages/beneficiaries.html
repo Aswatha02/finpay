@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Beneficiaries — FinPay</title>
+<link rel="stylesheet" href="/static/css/app.css">
+<style>
+  .ben-grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;margin-bottom:24px; }
+  .ben-card {
+    background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
+    padding:20px;display:flex;flex-direction:column;gap:10px;
+    transition:border-color 0.15s;
+  }
+  .ben-card:hover { border-color:var(--accent); }
+  .ben-avatar {
+    width:48px;height:48px;border-radius:50%;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));
+    display:flex;align-items:center;justify-content:center;
+    font-size:1.3rem;font-weight:700;color:white;
+  }
+  .ben-name { font-weight:700;font-size:1rem; }
+  .ben-username { font-size:0.8rem;color:var(--text3); }
+  .ben-actions { display:flex;gap:8px;margin-top:4px; }
+</style>
+</head>
+<body>
+<div class="app-layout">
+  <div id="sidebar-root"></div>
+  <div class="main-content">
+    <div id="topbar-root"></div>
+    <div class="page-content">
+
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px">
+        <div>
+          <h2>Beneficiaries</h2>
+          <p>Saved contacts for quick transfers</p>
+        </div>
+        <button class="btn btn-primary" onclick="openModal()">+ Add Beneficiary</button>
+      </div>
+
+      <div id="ben-grid" class="ben-grid">
+        <div class="loading-overlay" style="grid-column:1/-1"><div class="spinner"></div></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- Add Beneficiary Modal -->
+<div class="modal-overlay" id="ben-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Add Beneficiary</h3>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Username</label>
+      <input type="text" id="ben-username" class="form-control" placeholder="Enter their FinPay username">
+      <div id="ben-preview" style="margin-top:6px;font-size:0.8rem;color:var(--text2)"></div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Nickname (optional)</label>
+      <input type="text" id="ben-nickname" class="form-control" placeholder="e.g. Ravi Bhai">
+    </div>
+    <div class="form-error" id="ben-err" style="margin-bottom:10px"></div>
+    <button class="btn btn-primary btn-full" onclick="addBeneficiary()">Add Beneficiary</button>
+  </div>
+</div>
+
+<!-- Transfer Modal -->
+<div class="modal-overlay" id="transfer-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Send Money</h3>
+      <button class="modal-close" onclick="closeTransferModal()">✕</button>
+    </div>
+    <div id="transfer-to-label" style="background:var(--bg3);border-radius:var(--radius-sm);padding:12px;margin-bottom:16px;font-size:0.9rem;font-weight:600"></div>
+    <div class="form-group">
+      <label class="form-label">Amount (₹)</label>
+      <div class="input-group">
+        <span class="input-prefix">₹</span>
+        <input type="number" id="tr-amount" class="form-control" placeholder="0.00" min="1">
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Category</label>
+      <select id="tr-category" class="form-control">
+        <option value="">— Select —</option>
+        <option>Food</option><option>Shopping</option><option>Travel</option>
+        <option>Bills</option><option>Entertainment</option><option>Health</option><option>Other</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Description</label>
+      <input type="text" id="tr-desc" class="form-control" placeholder="Optional note">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Transaction PIN</label>
+      <div class="pin-inputs" id="tr-pin-inputs">
+        <input type="text" class="pin-input" maxlength="1" inputmode="numeric">
+        <input type="text" class="pin-input" maxlength="1" inputmode="numeric">
+        <input type="text" class="pin-input" maxlength="1" inputmode="numeric">
+        <input type="text" class="pin-input" maxlength="1" inputmode="numeric">
+        <input type="text" class="pin-input" maxlength="1" inputmode="numeric">
+        <input type="text" class="pin-input" maxlength="1" inputmode="numeric">
+      </div>
+    </div>
+    <div class="form-error" id="tr-err" style="margin-bottom:10px"></div>
+    <button class="btn btn-primary btn-full" onclick="doTransfer()">Send Money</button>
+  </div>
+</div>
+
+<script src="/static/js/app.js"></script>
+<script ></script>
+<script>
+initPage('beneficiaries', 'Beneficiaries');
+initPinInputs('#tr-pin-inputs');
+
+let currentRecipient = '';
+
+function openModal() { document.getElementById('ben-modal').classList.add('open'); }
+function closeModal() { document.getElementById('ben-modal').classList.remove('open'); }
+function closeTransferModal() { document.getElementById('transfer-modal').classList.remove('open'); }
+
+document.querySelectorAll('.modal-overlay').forEach(m => {
+  m.addEventListener('click', e => { if (e.target === m) m.classList.remove('open'); });
+});
+
+// Username lookup
+let lookupTimer;
+document.getElementById('ben-username').addEventListener('input', function() {
+  clearTimeout(lookupTimer);
+  const val = this.value.trim();
+  const preview = document.getElementById('ben-preview');
+  if (!val) { preview.textContent = ''; return; }
+  lookupTimer = setTimeout(async () => {
+    try {
+      const u = await apiFetch(`/users/search?username=${encodeURIComponent(val)}`);
+      if (u) preview.innerHTML = `✓ <strong>${u.full_name}</strong> · UPI: ${u.upi_id || '—'}`;
+    } catch { preview.textContent = '✗ User not found'; }
+  }, 500);
+});
+
+async function loadBeneficiaries() {
+  try {
+    const data = await apiFetch('/beneficiaries');
+    const grid = document.getElementById('ben-grid');
+
+    if (!data || !data.length) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">
+        <div class="empty-icon">👥</div>
+        <p>No beneficiaries yet. Add contacts for quick transfers.</p>
+      </div>`;
+      return;
+    }
+
+    grid.innerHTML = data.map(b => {
+      const initials = b.username.slice(0, 2).toUpperCase();
+      const displayName = b.nickname || b.username;
+      return `
+        <div class="ben-card">
+          <div style="display:flex;align-items:center;gap:12px">
+            <div class="ben-avatar">${initials}</div>
+            <div>
+              <div class="ben-name">${displayName}</div>
+              <div class="ben-username">@${b.username}</div>
+            </div>
+          </div>
+          <div class="ben-actions">
+            <button class="btn btn-primary btn-sm" style="flex:1" onclick="openTransfer('${b.username}','${displayName}')">
+              ↗ Send Money
+            </button>
+            <button class="btn btn-danger btn-sm" onclick="removeBeneficiary('${b.id}')">✕</button>
+          </div>
+        </div>`;
+    }).join('');
+  } catch(e) { toast(e.message, 'error'); }
+}
+
+async function addBeneficiary() {
+  const username = document.getElementById('ben-username').value.trim();
+  const nickname = document.getElementById('ben-nickname').value.trim();
+  const errEl = document.getElementById('ben-err');
+  errEl.textContent = ''; errEl.classList.remove('show');
+
+  if (!username) { errEl.textContent = 'Enter a username'; errEl.classList.add('show'); return; }
+
+  try {
+    await apiFetch('/beneficiaries', {
+      method: 'POST',
+      body: JSON.stringify({ username, nickname: nickname || undefined })
+    });
+    closeModal();
+    toast(`${username} added as beneficiary`, 'success');
+    document.getElementById('ben-username').value = '';
+    document.getElementById('ben-nickname').value = '';
+    loadBeneficiaries();
+  } catch(e) { errEl.textContent = e.message; errEl.classList.add('show'); }
+}
+
+async function removeBeneficiary(id) {
+  if (!confirm('Remove this beneficiary?')) return;
+  try {
+    await apiFetch(`/beneficiaries/${id}`, { method: 'DELETE' });
+    toast('Beneficiary removed', 'success');
+    loadBeneficiaries();
+  } catch(e) { toast(e.message, 'error'); }
+}
+
+function openTransfer(username, displayName) {
+  currentRecipient = username;
+  document.getElementById('transfer-to-label').innerHTML = `Sending to: <span style="color:var(--accent)">@${username}</span> (${displayName})`;
+  document.getElementById('tr-amount').value = '';
+  document.getElementById('tr-desc').value = '';
+  document.getElementById('tr-err').textContent = '';
+  document.querySelectorAll('#tr-pin-inputs .pin-input').forEach(i => i.value = '');
+  document.getElementById('transfer-modal').classList.add('open');
+}
+
+async function doTransfer() {
+  const amount = parseFloat(document.getElementById('tr-amount').value);
+  const pin = getPinValue('#tr-pin-inputs');
+  const category = document.getElementById('tr-category').value || undefined;
+  const description = document.getElementById('tr-desc').value.trim() || undefined;
+  const errEl = document.getElementById('tr-err');
+  errEl.textContent = ''; errEl.classList.remove('show');
+
+  if (!amount || amount <= 0) { errEl.textContent = 'Enter a valid amount'; errEl.classList.add('show'); return; }
+  if (pin.length !== 6) { errEl.textContent = 'Enter your 6-digit PIN'; errEl.classList.add('show'); return; }
+
+  try {
+    await apiFetch('/transactions/transfer', {
+      method: 'POST',
+      body: JSON.stringify({ recipient_username: currentRecipient, amount, pin, category, description })
+    });
+    closeTransferModal();
+    toast(`₹${amount.toLocaleString('en-IN')} sent to @${currentRecipient}`, 'success', 'Transfer Successful');
+  } catch(e) { errEl.textContent = e.message; errEl.classList.add('show'); }
+}
+
+loadBeneficiaries();
+</script>
+</body>
+</html>

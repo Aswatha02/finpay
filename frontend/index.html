@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>FinPay</title>
+<link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body style="display:flex;align-items:center;justify-content:center;height:100vh">
+  <div style="text-align:center">
+    <div style="width:52px;height:52px;background:linear-gradient(135deg,#3d7fff,#00d4aa);border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;color:white;margin:0 auto 16px">F</div>
+    <p style="color:var(--text3)">Loading FinPay...</p>
+  </div>
+  <script>
+    window.location.href = localStorage.getItem('fp_token') ? '/dashboard.html' : '/login.html';
+  </script>
+</body>
+</html>

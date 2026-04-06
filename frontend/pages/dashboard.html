@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard — FinPay</title>
+<link rel="stylesheet" href="/static/css/app.css?v=5">
+<style>
+  .balance-card {
+    background: linear-gradient(135deg, #1a2540 0%, #0f1a30 100%);
+    border: 1px solid rgba(61,127,255,0.2);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 24px;
+    position: relative;
+    overflow: hidden;
+  }
+  .balance-card::before {
+    content:'';position:absolute;top:-40px;right:-40px;
+    width:180px;height:180px;border-radius:50%;
+    background: radial-gradient(circle, rgba(61,127,255,0.1) 0%, transparent 70%);
+  }
+  .balance-label { font-size:0.75rem;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:var(--text3);margin-bottom:8px; }
+  .balance-value { font-size:2.75rem;font-weight:700;font-family:var(--mono);letter-spacing:-0.02em;color:var(--text); }
+  .balance-sub { font-size:0.8rem;color:var(--text2);margin-top:6px; }
+  .balance-actions { display:flex;gap:10px;margin-top:20px;flex-wrap:wrap; }
+
+  .quick-actions { display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:24px; }
+  .quick-btn {
+    background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
+    padding:16px 12px;text-align:center;cursor:pointer;transition:all 0.15s;
+  }
+  .quick-btn:hover { border-color:var(--accent);background:rgba(61,127,255,0.05); }
+  .quick-btn .icon { font-size:1.5rem;margin-bottom:6px; }
+  .quick-btn .label { font-size:0.75rem;font-weight:600;color:var(--text2); }
+
+  .two-col { display:grid;grid-template-columns:1fr 1fr;gap:20px; }
+  .txn-row { display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid rgba(30,39,64,0.5); }
+  .txn-row:last-child { border-bottom:none; }
+  .txn-icon { width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1rem;flex-shrink:0; }
+  .txn-icon.credit { background:rgba(46,213,115,0.1); }
+  .txn-icon.debit  { background:rgba(255,71,87,0.1); }
+  .txn-info { flex:1;min-width:0; }
+  .txn-name { font-size:0.85rem;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+  .txn-date { font-size:0.72rem;color:var(--text3); }
+  .txn-amount { font-family:var(--mono);font-weight:600;font-size:0.9rem;white-space:nowrap; }
+
+  @media(max-width:768px){.quick-actions{grid-template-columns:repeat(2,1fr)}.two-col{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="app-layout">
+  <div id="sidebar-root"></div>
+  <div class="main-content">
+    <div id="topbar-root"></div>
+    <div class="page-content">
+
+      <!-- KYC Banner -->
+      <div id="kyc-banner" style="display:none"></div>
+
+      <!-- Balance Card -->
+      <div class="balance-card">
+        <div class="balance-label">Available Balance</div>
+        <div class="balance-value" id="balance-val">₹—</div>
+        <div class="balance-sub" id="account-info">Loading account info...</div>
+        <div class="balance-actions">
+          <button class="btn btn-primary" onclick="openModal('deposit-modal')">+ Add Money</button>
+          <button class="btn btn-ghost" onclick="openModal('withdraw-modal')">↓ Withdraw</button>
+          <button class="btn btn-ghost" onclick="openModal('transfer-modal')">→ Send Money</button>
+        </div>
+      </div>
+
+      <!-- Quick Stats -->
+      <div class="stat-grid">
+        <div class="stat-card blue">
+          <div class="stat-icon">💰</div>
+          <div class="stat-label">Income This Month</div>
+          <div class="stat-value" id="stat-income">₹—</div>
+        </div>
+        <div class="stat-card red">
+          <div class="stat-icon">💸</div>
+          <div class="stat-label">Spent This Month</div>
+          <div class="stat-value" id="stat-spent">₹—</div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-icon">↕️</div>
+          <div class="stat-label">Total Transactions</div>
+          <div class="stat-value" id="stat-txns">—</div>
+        </div>
+        <div class="stat-card yellow">
+          <div class="stat-icon">🪪</div>
+          <div class="stat-label">KYC Status</div>
+          <div class="stat-value" id="stat-kyc" style="font-size:1rem;padding-top:6px">—</div>
+        </div>
+      </div>
+
+      <!-- Recent Txns -->
+      <div class="card">
+        <div class="card-header">
+          <h3>Recent Transactions</h3>
+          <a href="/transactions.html" class="btn btn-ghost btn-sm">View all</a>
+        </div>
+        <div id="recent-txns"><div class="loading-overlay"><div class="spinner"></div></div></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- Deposit Modal -->
+<div class="modal-overlay" id="deposit-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Add Money</h3>
+      <button class="modal-close" onclick="closeModal('deposit-modal')">✕</button>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Amount (₹)</label>
+      <div class="input-group">
+        <span class="input-prefix">₹</span>
+        <input type="number" id="dep-amount" class="form-control" placeholder="0.00" min="1">
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Description (optional)</label>
+      <input type="text" id="dep-desc" class="form-control" placeholder="e.g. Salary credit">
+    </div>
+    <div class="form-error" id="dep-err" style="margin-bottom:10px"></div>
+    <button class="btn btn-primary btn-full" onclick="doDeposit()">Add Money</button>
+  </div>
+</div>
+
+<!-- Withdraw Modal -->
+<div class="modal-overlay" id="withdraw-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Withdraw to Bank</h3>
+      <button class="modal-close" onclick="closeModal('withdraw-modal')">✕</button>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Amount (₹)</label>
+      <div class="input-group">
+        <span class="input-prefix">₹</span>
+        <input type="number" id="wd-amount" class="form-control" placeholder="0.00" min="1">
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Transaction PIN</label>
+      <div class="pin-inputs" id="wd-pin-inputs">
+        <input type="text" class="pin-input" maxlength="1" inputmode="numeric">
+        <input type="text" class="pin-input" maxlength="1" inputmode="numeric">
+        <input type="text" class="pin-input" maxlength="1" inputmode="numeric">
+        <input type="text" class="pin-input" maxlength="1" inputmode="numeric">
+        <input type="text" class="pin-input" maxlength="1" inputmode="numeric">
+        <input type="text" class="pin-input" maxlength="1" inputmode="numeric">
+      </div>
+    </div>
+    <div class="form-error" id="wd-err" style="margin-bottom:10px"></div>
+    <button class="btn btn-primary btn-full" onclick="doWithdraw()">Withdraw</button>
+  </div>
+</div>
+
+<!-- Transfer Modal -->
+<div class="modal-overlay" id="transfer-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Send Money</h3>
+      <button class="modal-close" onclick="closeModal('transfer-modal')">✕</button>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Recipient Username</label>
+      <input type="text" id="tr-username" class="form-control" placeholder="Enter username">
+      <div id="tr-user-preview" style="margin-top:6px;font-size:0.8rem;color:var(--text2)"></div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Amount (₹)</label>
+      <div class="input-group">
+        <span class="input-prefix">₹</span>
+        <input type="number" id="tr-amount" class="form-control" placeholder="0.00" min="1">
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Category</label>
+      <select id="tr-category" class="form-control">
+        <option value="">— Select category —</option>
+        <option>Food</option><option>Shopping</option><option>Travel</option>
+        <option>Bills</option><option>Entertainment</option><option>Health</option><option>Other</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Description</label>
+      <input type="text" id="tr-desc" class="form-control" placeholder="e.g. Rent">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Transaction PIN</label>
+      <div class="pin-inputs" id="tr-pin-inputs">
+        <input type="text" class="pin-input" maxlength="1" inputmode="numeric">
+        <input type="text" class="pin-input" maxlength="1" inputmode="numeric">
+        <input type="text" class="pin-input" maxlength="1" inputmode="numeric">
+        <input type="text" class="pin-input" maxlength="1" inputmode="numeric">
+        <input type="text" class="pin-input" maxlength="1" inputmode="numeric">
+        <input type="text" class="pin-input" maxlength="1" inputmode="numeric">
+      </div>
+    </div>
+    <div class="form-error" id="tr-err" style="margin-bottom:10px"></div>
+    <button class="btn btn-primary btn-full" onclick="doTransfer()">Send Money</button>
+  </div>
+</div>
+
+<script src="/static/js/app.js?v=5"></script>
+<script ></script>
+<script>
+initPage('dashboard', 'Dashboard');
+initPinInputs('#wd-pin-inputs');
+initPinInputs('#tr-pin-inputs');
+
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+document.querySelectorAll('.modal-overlay').forEach(m => {
+  m.addEventListener('click', e => { if (e.target === m) m.classList.remove('open'); });
+});
+
+let userProfile = null;
+
+async function loadDashboard() {
+  try {
+    userProfile = await apiFetch('/users/me');
+    if (!userProfile) return;
+
+    localStorage.setItem('fp_user', JSON.stringify(userProfile));
+    populateSidebarUser();
+
+    document.getElementById('balance-val').textContent = fmtMoney(userProfile.balance);
+    document.getElementById('account-info').textContent =
+      `Account: ${userProfile.account_number} · UPI: ${userProfile.upi_id || '—'}`;
+
+    // KYC banner
+    const banner = document.getElementById('kyc-banner');
+    const ks = userProfile.kyc_status;
+    if (ks !== 'approved') {
+      banner.style.display = 'flex';
+      banner.className = `kyc-banner ${ks === 'pending' || ks === 'under_review' ? 'pending' : ks === 'rejected' ? 'rejected' : 'none'}`;
+      const msgs = {
+        not_submitted: '🪪 Complete KYC to unlock full transaction limits. <a href="/kyc.html" style="color:inherit;font-weight:700;margin-left:8px">Start KYC →</a>',
+        pending: '⏳ KYC documents submitted. Under review.',
+        under_review: '🔍 KYC is being reviewed by our team.',
+        rejected: '❌ KYC was rejected. Please resubmit. <a href="/kyc.html" style="color:inherit;font-weight:700;margin-left:8px">Resubmit →</a>'
+      };
+      banner.innerHTML = msgs[ks] || '';
+    }
+
+    document.getElementById('stat-kyc').innerHTML = statusBadge(userProfile.kyc_tier === 'none' ? userProfile.kyc_status : userProfile.kyc_tier);
+  } catch(e) { toast(e.message, 'error'); }
+
+  // Summary (also provides the real balance)
+  try {
+    const s = await apiFetch('/transactions/summary');
+    if (s) {
+      document.getElementById('balance-val').textContent = fmtMoney(s.balance);
+      document.getElementById('stat-income').textContent = fmtMoney(s.month_income);
+      document.getElementById('stat-spent').textContent  = fmtMoney(s.month_spent);
+      document.getElementById('stat-txns').textContent   = s.total_transactions;
+    }
+  } catch {}
+
+  // Recent transactions
+  try {
+    const txns = await apiFetch('/transactions/history?per_page=5');
+    const el = document.getElementById('recent-txns');
+    if (!txns || !txns.items.length) {
+      el.innerHTML = '<div class="empty-state"><div class="empty-icon">↕️</div><p>No transactions yet</p></div>';
+    } else {
+      el.innerHTML = txns.items.map(t => {
+        const sign = txnSign(t.type);
+        const cls = txnClass(t.type);
+        const icon = { deposit:'💰', withdrawal:'🏦', transfer_sent:'↗️', transfer_received:'↙️', refund:'↩️' }[t.type] || '💱';
+        return `
+          <div class="txn-row">
+            <div class="txn-icon ${cls}">${icon}</div>
+            <div class="txn-info">
+              <div class="txn-name">${txnTypeLabel(t.type)}${t.counterparty_username ? ' · ' + t.counterparty_username : ''}</div>
+              <div class="txn-date">${timeAgo(t.created_at)}</div>
+            </div>
+            <div class="txn-amount ${cls}">${sign}${fmtMoney(t.amount)}</div>
+          </div>`;
+      }).join('');
+    }
+  } catch {}
+}
+
+// Username lookup debounce
+let lookupTimer;
+document.getElementById('tr-username').addEventListener('input', function() {
+  clearTimeout(lookupTimer);
+  const val = this.value.trim();
+  const preview = document.getElementById('tr-user-preview');
+  if (!val) { preview.textContent = ''; return; }
+  lookupTimer = setTimeout(async () => {
+    try {
+      const u = await apiFetch(`/users/search?username=${encodeURIComponent(val)}`);
+      if (u) preview.innerHTML = `✓ <strong>${u.full_name}</strong> · UPI: ${u.upi_id || '—'}`;
+    } catch { preview.textContent = '✗ User not found'; }
+  }, 500);
+});
+
+async function doDeposit() {
+  const amount = parseFloat(document.getElementById('dep-amount').value);
+  const desc = document.getElementById('dep-desc').value.trim();
+  const errEl = document.getElementById('dep-err');
+  errEl.textContent = ''; errEl.classList.remove('show');
+
+  if (!amount || amount <= 0) { errEl.textContent = 'Enter a valid amount'; errEl.classList.add('show'); return; }
+
+  try {
+    const r = await apiFetch('/transactions/deposit', {
+      method: 'POST',
+      body: JSON.stringify({ amount, description: desc || undefined })
+    });
+    if (r) {
+      closeModal('deposit-modal');
+      toast(`₹${amount.toLocaleString('en-IN')} added to your wallet`, 'success', 'Money Added');
+      loadDashboard();
+    }
+  } catch(e) { errEl.textContent = e.message; errEl.classList.add('show'); }
+}
+
+async function doWithdraw() {
+  const amount = parseFloat(document.getElementById('wd-amount').value);
+  const pin = getPinValue('#wd-pin-inputs');
+  const errEl = document.getElementById('wd-err');
+  errEl.textContent = ''; errEl.classList.remove('show');
+
+  if (!amount || amount <= 0) { errEl.textContent = 'Enter a valid amount'; errEl.classList.add('show'); return; }
+  if (pin.length !== 6) { errEl.textContent = 'Enter your 6-digit PIN'; errEl.classList.add('show'); return; }
+
+  try {
+    const r = await apiFetch('/transactions/withdraw', {
+      method: 'POST',
+      body: JSON.stringify({ amount, pin, bank_account_id: 'primary' })
+    });
+    if (r) {
+      closeModal('withdraw-modal');
+      toast(`₹${amount.toLocaleString('en-IN')} withdrawal initiated`, 'success', 'Withdrawal Successful');
+      loadDashboard();
+    }
+  } catch(e) {
+    if (e.message && e.message.toLowerCase().includes('pin not set')) {
+      errEl.innerHTML = 'No transaction PIN set. <a href="/profile.html" style="color:var(--accent);font-weight:700">Set PIN in Settings →</a>';
+    } else {
+      errEl.textContent = e.message;
+    }
+    errEl.classList.add('show');
+  }
+}
+
+async function doTransfer() {
+  const recipient_username = document.getElementById('tr-username').value.trim();
+  const amount = parseFloat(document.getElementById('tr-amount').value);
+  const pin = getPinValue('#tr-pin-inputs');
+  const category = document.getElementById('tr-category').value || undefined;
+  const description = document.getElementById('tr-desc').value.trim() || undefined;
+  const errEl = document.getElementById('tr-err');
+  errEl.textContent = ''; errEl.classList.remove('show');
+
+  if (!recipient_username) { errEl.textContent = 'Enter recipient username'; errEl.classList.add('show'); return; }
+  if (!amount || amount <= 0) { errEl.textContent = 'Enter a valid amount'; errEl.classList.add('show'); return; }
+  if (pin.length !== 6) { errEl.textContent = 'Enter your 6-digit PIN'; errEl.classList.add('show'); return; }
+
+  try {
+    const r = await apiFetch('/transactions/transfer', {
+      method: 'POST',
+      body: JSON.stringify({ recipient_username, amount, pin, category, description })
+    });
+    if (r) {
+      closeModal('transfer-modal');
+      toast(`₹${amount.toLocaleString('en-IN')} sent to ${recipient_username}`, 'success', 'Transfer Successful');
+      loadDashboard();
+    }
+  } catch(e) {
+    if (e.message && e.message.toLowerCase().includes('pin not set')) {
+      errEl.innerHTML = 'No transaction PIN set. <a href="/profile.html" style="color:var(--accent);font-weight:700">Set PIN in Settings →</a>';
+    } else {
+      errEl.textContent = e.message;
+    }
+    errEl.classList.add('show');
+  }
+}
+
+loadDashboard();
+</script>
+</body>
+</html>

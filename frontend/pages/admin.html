@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Admin Panel — FinPay</title>
+<link rel="stylesheet" href="/static/css/app.css">
+<style>
+  .admin-tabs { display:flex;gap:4px;background:var(--bg2);padding:4px;border-radius:var(--radius-sm);margin-bottom:24px;flex-wrap:wrap; }
+  .admin-tab { padding:8px 16px;border-radius:6px;font-size:0.85rem;font-weight:600;cursor:pointer;color:var(--text2);border:none;background:none;transition:all 0.15s;white-space:nowrap; }
+  .admin-tab.active { background:var(--card);color:var(--text);box-shadow:0 1px 4px rgba(0,0,0,0.3); }
+  .tab-content { display:none; }
+  .tab-content.active { display:block; }
+  .action-group { display:flex;gap:6px; }
+</style>
+</head>
+<body>
+<div class="app-layout">
+  <div id="sidebar-root"></div>
+  <div class="main-content">
+    <div id="topbar-root"></div>
+    <div class="page-content">
+
+      <div style="margin-bottom:24px">
+        <h2>🛡️ Admin Panel</h2>
+        <p>Manage users, transactions, KYC, and fraud cases</p>
+      </div>
+
+      <!-- Stats -->
+      <div class="stat-grid" style="margin-bottom:24px">
+        <div class="stat-card blue"><div class="stat-icon">👥</div><div class="stat-label">Total Users</div><div class="stat-value" id="s-users">—</div></div>
+        <div class="stat-card green"><div class="stat-icon">↕️</div><div class="stat-label">Txns Today</div><div class="stat-value" id="s-txns">—</div></div>
+        <div class="stat-card yellow"><div class="stat-icon">💰</div><div class="stat-label">Volume Today</div><div class="stat-value" id="s-vol" style="font-size:1.2rem">—</div></div>
+        <div class="stat-card neutral" style="border-top-color:var(--accent3)"><div class="stat-icon">🪪</div><div class="stat-label">Pending KYC</div><div class="stat-value" id="s-kyc">—</div></div>
+        <div class="stat-card red"><div class="stat-icon">🚨</div><div class="stat-label">Open Fraud Cases</div><div class="stat-value" id="s-fraud">—</div></div>
+        <div class="stat-card green"><div class="stat-icon">🏦</div><div class="stat-label">Total Balance</div><div class="stat-value" id="s-balance" style="font-size:1.1rem">—</div></div>
+      </div>
+
+      <!-- Tabs -->
+      <div class="admin-tabs">
+        <button class="admin-tab active" onclick="showTab('users')">👥 Users</button>
+        <button class="admin-tab" onclick="showTab('kyc')">🪪 KYC Queue</button>
+        <button class="admin-tab" onclick="showTab('transactions')">↕️ Transactions</button>
+        <button class="admin-tab" onclick="showTab('fraud')">🚨 Fraud Cases</button>
+        <button class="admin-tab" onclick="showTab('audit')">📋 Audit Logs</button>
+      </div>
+
+      <!-- Users Tab -->
+      <div class="tab-content active" id="tab-users">
+        <div style="display:flex;gap:10px;margin-bottom:16px">
+          <input type="text" id="user-search" class="form-control" placeholder="Search by name, email, username..." style="max-width:340px" oninput="debounce(() => loadUsers(1), 400)">
+          <select id="user-kyc-filter" class="form-control" style="max-width:180px" onchange="loadUsers(1)">
+            <option value="">All KYC</option>
+            <option value="not_submitted">Not Submitted</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+          </select>
+        </div>
+        <div class="card" style="padding:0">
+          <div class="table-wrap">
+            <table><thead><tr><th>User</th><th>Email</th><th>Balance</th><th>KYC</th><th>Status</th><th>Joined</th><th>Actions</th></tr></thead>
+            <tbody id="users-tbody"><tr><td colspan="7" style="text-align:center;padding:24px"><div class="spinner"></div></td></tr></tbody></table>
+          </div>
+          <div id="users-pagination" class="pagination" style="padding:16px"></div>
+        </div>
+      </div>
+
+      <!-- KYC Tab -->
+      <div class="tab-content" id="tab-kyc">
+        <div class="card" style="padding:0">
+          <div class="table-wrap">
+            <table><thead><tr><th>User</th><th>Document</th><th>Doc Number</th><th>Submitted</th><th>Actions</th></tr></thead>
+            <tbody id="kyc-tbody"><tr><td colspan="5" style="text-align:center;padding:24px"><div class="spinner"></div></td></tr></tbody></table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Transactions Tab -->
+      <div class="tab-content" id="tab-transactions">
+        <div style="display:flex;gap:10px;margin-bottom:16px;align-items:center">
+          <input type="text" id="txn-search" class="form-control" placeholder="Search by ref, username..." style="max-width:280px" oninput="debounce(() => loadAdminTxns(1), 400)">
+          <label style="display:flex;align-items:center;gap:8px;font-size:0.85rem;cursor:pointer">
+            <input type="checkbox" id="txn-flagged-only" onchange="loadAdminTxns(1)">
+            Flagged only
+          </label>
+        </div>
+        <div class="card" style="padding:0">
+          <div class="table-wrap">
+            <table><thead><tr><th>Ref</th><th>User</th><th>Type</th><th>Amount</th><th>Status</th><th>Risk</th><th>Date</th><th>Actions</th></tr></thead>
+            <tbody id="admin-txn-tbody"><tr><td colspan="8" style="text-align:center;padding:24px"><div class="spinner"></div></td></tr></tbody></table>
+          </div>
+          <div id="txn-pagination" class="pagination" style="padding:16px"></div>
+        </div>
+      </div>
+
+      <!-- Fraud Tab -->
+      <div class="tab-content" id="tab-fraud">
+        <div style="margin-bottom:16px">
+          <select id="fraud-status-filter" class="form-control" style="max-width:180px" onchange="loadFraud()">
+            <option value="">All Cases</option>
+            <option value="open">Open</option>
+            <option value="reviewing">Reviewing</option>
+            <option value="resolved">Resolved</option>
+          </select>
+        </div>
+        <div class="card" style="padding:0">
+          <div class="table-wrap">
+            <table><thead><tr><th>User</th><th>Reason</th><th>Risk Score</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead>
+            <tbody id="fraud-tbody"><tr><td colspan="6" style="text-align:center;padding:24px"><div class="spinner"></div></td></tr></tbody></table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Audit Logs Tab -->
+      <div class="tab-content" id="tab-audit">
+        <div class="card" style="padding:0">
+          <div class="table-wrap">
+            <table><thead><tr><th>Action</th><th>Resource</th><th>Details</th><th>IP</th><th>Time</th></tr></thead>
+            <tbody id="audit-tbody"><tr><td colspan="5" style="text-align:center;padding:24px"><div class="spinner"></div></td></tr></tbody></table>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- KYC Review Modal -->
+<div class="modal-overlay" id="kyc-review-modal">
+  <div class="modal" style="max-width: 800px;">
+    <div class="modal-header">
+      <h3>Review KYC Document</h3>
+      <button class="modal-close" onclick="closeModal('kyc-review-modal')">✕</button>
+    </div>
+    <div id="kyc-review-info" style="margin-bottom:16px;font-size:0.85rem;color:var(--text2)"></div>
+    
+    <!-- Document Images -->
+    <div id="kyc-review-images" style="margin-bottom:20px;">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+        <div>
+          <h4 style="margin-bottom:8px;font-size:0.9rem;">Document</h4>
+          <div id="kyc-document-image" style="border:1px solid var(--border);border-radius:8px;padding:8px;min-height:200px;display:flex;align-items:center;justify-content:center;background:var(--bg2);">
+            <span style="color:var(--text3);">Loading document...</span>
+          </div>
+        </div>
+        <div>
+          <h4 style="margin-bottom:8px;font-size:0.9rem;">Selfie with Document</h4>
+          <div id="kyc-selfie-image" style="border:1px solid var(--border);border-radius:8px;padding:8px;min-height:200px;display:flex;align-items:center;justify-content:center;background:var(--bg2);">
+            <span style="color:var(--text3);">No selfie uploaded</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="form-group">
+      <label class="form-label">Decision</label>
+      <select id="kyc-decision" class="form-control" onchange="toggleRejection()">
+        <option value="approved">✅ Approve</option>
+        <option value="rejected">❌ Reject</option>
+      </select>
+    </div>
+    <div class="form-group" id="kyc-tier-group">
+      <label class="form-label">KYC Tier</label>
+      <select id="kyc-tier-select" class="form-control">
+        <option value="basic">Basic</option>
+        <option value="full">Full</option>
+      </select>
+    </div>
+    <div class="form-group" id="rejection-reason-group" style="display:none">
+      <label class="form-label">Rejection Reason</label>
+      <input type="text" id="kyc-rejection-reason" class="form-control" placeholder="e.g. Document image unclear">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Admin Notes (internal)</label>
+      <input type="text" id="kyc-admin-notes" class="form-control" placeholder="Optional internal notes">
+    </div>
+    <input type="hidden" id="kyc-review-doc-id">
+    <button class="btn btn-primary btn-full" onclick="submitKYCReview()">Submit Review</button>
+  </div>
+</div>
+
+<script src="/static/js/app.js"></script>
+<script>
+// Add apiFetchBlob function if not already available
+if (typeof apiFetchBlob === 'undefined') {
+  async function apiFetchBlob(path, opts = {}) {
+    const headers = { ...(opts.headers || {}) };
+    const token = localStorage.getItem('fp_access');
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    const res = await fetch('/api' + path, { ...opts, headers });
+
+    if (res.status === 401) {
+      throw new Error('Authentication required');
+    }
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Request failed' }));
+      throw new Error(err.detail || 'Request failed');
+    }
+    return res.blob();
+  }
+}
+</script>
+<script></script>
+<script>
+// Helper function for authenticated blob requests
+async function apiFetchBlob(path, opts = {}) {
+  const headers = { ...(opts.headers || {}) };
+  
+  // Get token using the same method as apiFetch
+  let token = localStorage.getItem('fp_token');
+  if (!token) {
+    token = sessionStorage.getItem('fp_token');
+  }
+  if (!token) {
+    // Try from the global getToken function
+    try {
+      token = typeof getToken !== 'undefined' ? getToken() : null;
+    } catch (e) {
+      console.log('getToken not available');
+    }
+  }
+  
+  console.log('Token available:', !!token);
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+    console.log('Auth header added');
+  } else {
+    console.log('No token found');
+  }
+
+  const res = await fetch('/api' + path, { ...opts, headers });
+  console.log('Response status:', res.status);
+
+  if (res.status === 401) {
+    console.log('Authentication failed - trying refresh');
+    throw new Error('Authentication required');
+  }
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Request failed' }));
+    throw new Error(err.detail || 'Request failed');
+  }
+  return res.blob();
+}
+
+initPage('admin', 'Admin Panel');
+requireAdmin();
+
+let debTimer2;
+function debounce(fn, ms) { clearTimeout(debTimer2); debTimer2 = setTimeout(fn, ms); }
+
+function showTab(tab) {
+  document.querySelectorAll('.admin-tab').forEach((t,i) => {
+    const tabs = ['users','kyc','transactions','fraud','audit'];
+    t.classList.toggle('active', tabs[i] === tab);
+  });
+  document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+  document.getElementById(`tab-${tab}`).classList.add('active');
+
+  const loaders = { users: loadUsers, kyc: loadKYCQueue, transactions: loadAdminTxns, fraud: loadFraud, audit: loadAudit };
+  loaders[tab]?.();
+}
+
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.modal-overlay').forEach(m => m.addEventListener('click', e => { if(e.target===m) m.classList.remove('open'); }));
+
+// Dashboard Stats
+async function loadStats() {
+  try {
+    const s = await apiFetch('/admin/dashboard');
+    if (!s) return;
+    document.getElementById('s-users').textContent = s.total_users.toLocaleString();
+    document.getElementById('s-txns').textContent = s.total_transactions_today.toLocaleString();
+    document.getElementById('s-vol').textContent = fmtMoney(s.total_volume_today);
+    document.getElementById('s-kyc').textContent = s.pending_kyc;
+    document.getElementById('s-fraud').textContent = s.open_fraud_cases;
+    document.getElementById('s-balance').textContent = fmtMoney(s.total_balance);
+  } catch(e) { toast(e.message, 'error'); }
+}
+
+// Users
+async function loadUsers(page=1) {
+  const search = document.getElementById('user-search').value.trim();
+  const kyc = document.getElementById('user-kyc-filter').value;
+  let url = `/admin/users?page=${page}&per_page=20`;
+  if (search) url += `&search=${encodeURIComponent(search)}`;
+  if (kyc) url += `&kyc_status=${kyc}`;
+
+  const tbody = document.getElementById('users-tbody');
+  tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:24px"><div class="spinner"></div></td></tr>`;
+
+  try {
+    const data = await apiFetch(url);
+    if (!data.items.length) { tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><p>No users found</p></div></td></tr>`; return; }
+    tbody.innerHTML = data.items.map(u => `
+      <tr>
+        <td><div style="font-weight:600">${u.full_name}</div><div style="font-size:0.75rem;color:var(--text3)">@${u.username}</div></td>
+        <td style="font-size:0.85rem">${u.email}</td>
+        <td style="font-family:var(--mono);font-size:0.85rem">${fmtMoney(u.balance)}</td>
+        <td>${statusBadge(u.kyc_status)}</td>
+        <td>${u.is_locked ? '<span class="badge badge-danger">Locked</span>' : u.is_active ? '<span class="badge badge-success">Active</span>' : '<span class="badge badge-neutral">Inactive</span>'}</td>
+        <td style="font-size:0.8rem;color:var(--text3)">${fmtDate(u.created_at)}</td>
+        <td>
+          <div class="action-group">
+            ${u.is_locked
+              ? `<button class="btn btn-ghost btn-sm" onclick="userAction('${u.id}','unfreeze')">Unfreeze</button>`
+              : `<button class="btn btn-ghost btn-sm" onclick="userAction('${u.id}','freeze')">Freeze</button>`}
+            ${u.is_active
+              ? `<button class="btn btn-danger btn-sm" onclick="userAction('${u.id}','deactivate')">Deactivate</button>`
+              : `<button class="btn btn-success btn-sm" onclick="userAction('${u.id}','activate')">Activate</button>`}
+          </div>
+        </td>
+      </tr>`).join('');
+
+    renderPag('users-pagination', data.page, data.pages, loadUsers);
+  } catch(e) { toast(e.message, 'error'); }
+}
+
+async function userAction(id, action) {
+  const reason = action === 'freeze' ? prompt('Reason for freezing?') : null;
+  try {
+    await apiFetch(`/admin/users/${id}/action`, { method: 'POST', body: JSON.stringify({ action, reason }) });
+    toast(`User ${action}d`, 'success');
+    loadUsers();
+  } catch(e) { toast(e.message, 'error'); }
+}
+
+// KYC Queue
+async function loadKYCQueue() {
+  try {
+    const data = await apiFetch('/admin/kyc/queue');
+    const tbody = document.getElementById('kyc-tbody');
+    if (!data.length) { tbody.innerHTML = `<tr><td colspan="5"><div class="empty-state"><p>No pending KYC reviews</p></div></td></tr>`; return; }
+    tbody.innerHTML = data.map(d => `
+      <tr>
+        <td><div style="font-weight:600">${d.full_name}</div><div style="font-size:0.75rem;color:var(--text3)">@${d.username}</div></td>
+        <td>${d.doc_type.replace(/_/g,' ').toUpperCase()}</td>
+        <td style="font-family:var(--mono);font-size:0.85rem">${d.doc_number || '—'}</td>
+        <td style="font-size:0.8rem;color:var(--text3)">${fmtDateTime(d.created_at)}</td>
+        <td>
+          <button class="btn btn-primary btn-sm" onclick="openKYCReview('${d.id}','${d.username}','${d.doc_type}')">Review</button>
+        </td>
+      </tr>`).join('');
+  } catch(e) { toast(e.message, 'error'); }
+}
+
+function openKYCReview(docId, username, docType) {
+  document.getElementById('kyc-review-doc-id').value = docId;
+  document.getElementById('kyc-review-info').innerHTML = `<strong>@${username}</strong> · ${docType.replace(/_/g,' ')}`;
+  
+  // Load images
+  loadKYCImages(docId);
+  
+  openModal('kyc-review-modal');
+}
+
+async function loadKYCImages(docId) {
+  try {
+    // Get the KYC document details to find file paths
+    const data = await apiFetch('/admin/kyc/queue');
+    const doc = data.find(d => d.id === docId);
+    
+    if (!doc) {
+      console.error('Document not found');
+      return;
+    }
+    
+    // Load document image with authentication
+    if (doc.file_path) {
+      const docImg = document.getElementById('kyc-document-image');
+      try {
+        const imageBlob = await apiFetchBlob(`/kyc/files/${doc.file_path}`);
+        const imageUrl = URL.createObjectURL(imageBlob);
+        docImg.innerHTML = `<img src="${imageUrl}" style="max-width:100%;max-height:300px;border-radius:4px;" alt="Document">`;
+        // Clean up blob URL after a short delay
+        setTimeout(() => {
+          URL.revokeObjectURL(imageUrl);
+        }, 1000);;
+      } catch (error) {
+        console.error('Error loading document image:', error);
+        docImg.innerHTML = '<span style="color:var(--text3);">Error loading document</span>';
+      }
+    } else {
+      document.getElementById('kyc-document-image').innerHTML = '<span style="color:var(--text3);">No document uploaded</span>';
+    }
+    
+    // Load selfie image with authentication
+    if (doc.selfie_path) {
+      const selfieImg = document.getElementById('kyc-selfie-image');
+      try {
+        const imageBlob = await apiFetchBlob(`/kyc/files/${doc.selfie_path}`);
+        const imageUrl = URL.createObjectURL(imageBlob);
+        selfieImg.innerHTML = `<img src="${imageUrl}" style="max-width:100%;max-height:300px;border-radius:4px;" alt="Selfie">`;
+        // Clean up blob URL after a short delay
+        setTimeout(() => {
+          URL.revokeObjectURL(imageUrl);
+        }, 1000);;
+      } catch (error) {
+        console.error('Error loading selfie image:', error);
+        selfieImg.innerHTML = '<span style="color:var(--text3);">Error loading selfie</span>';
+      }
+    } else {
+      document.getElementById('kyc-selfie-image').innerHTML = '<span style="color:var(--text3);">No selfie uploaded</span>';
+    }
+    
+  } catch (error) {
+    console.error('Error loading KYC images:', error);
+    document.getElementById('kyc-document-image').innerHTML = '<span style="color:var(--text3);">Error loading document</span>';
+    document.getElementById('kyc-selfie-image').innerHTML = '<span style="color:var(--text3);">Error loading selfie</span>';
+  }
+}
+
+function toggleRejection() {
+  const isReject = document.getElementById('kyc-decision').value === 'rejected';
+  document.getElementById('rejection-reason-group').style.display = isReject ? 'block' : 'none';
+  document.getElementById('kyc-tier-group').style.display = isReject ? 'none' : 'block';
+}
+
+async function submitKYCReview() {
+  const docId = document.getElementById('kyc-review-doc-id').value;
+  const status = document.getElementById('kyc-decision').value;
+  const rejection_reason = document.getElementById('kyc-rejection-reason').value.trim() || null;
+  const admin_notes = document.getElementById('kyc-admin-notes').value.trim() || null;
+  const kyc_tier = status === 'approved' ? document.getElementById('kyc-tier-select').value : null;
+
+  try {
+    await apiFetch(`/admin/kyc/review/${docId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ status, rejection_reason, admin_notes, kyc_tier })
+    });
+    closeModal('kyc-review-modal');
+    toast(`KYC ${status}`, status === 'approved' ? 'success' : 'warning');
+    loadKYCQueue();
+    loadStats();
+  } catch(e) { toast(e.message, 'error'); }
+}
+
+// Admin Transactions
+async function loadAdminTxns(page=1) {
+  const search = document.getElementById('txn-search').value.trim();
+  const flagged = document.getElementById('txn-flagged-only').checked;
+  let url = `/admin/transactions?page=${page}&per_page=20`;
+  if (search) url += `&search=${encodeURIComponent(search)}`;
+  if (flagged) url += `&flagged_only=true`;
+
+  const tbody = document.getElementById('admin-txn-tbody');
+  tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px"><div class="spinner"></div></td></tr>`;
+
+  try {
+    const data = await apiFetch(url);
+    if (!data.items.length) { tbody.innerHTML = `<tr><td colspan="8"><div class="empty-state"><p>No transactions</p></div></td></tr>`; return; }
+    tbody.innerHTML = data.items.map(t => `
+      <tr>
+        <td style="font-family:var(--mono);font-size:0.75rem">${t.reference_id}</td>
+        <td style="font-size:0.85rem">${t.user_id.slice(0,8)}...</td>
+        <td>${txnTypeLabel(t.type)}</td>
+        <td style="font-family:var(--mono)">${fmtMoney(t.amount)}</td>
+        <td>${statusBadge(t.status)} ${t.is_flagged ? '🚩' : ''}</td>
+        <td><span style="font-size:0.8rem;color:${t.risk_score>=70?'var(--danger)':t.risk_score>=40?'var(--accent3)':'var(--success)'}">${t.risk_score?.toFixed(0) || 0}</span></td>
+        <td style="font-size:0.8rem;color:var(--text3)">${fmtDateTime(t.created_at)}</td>
+        <td>
+          ${t.status === 'completed' ? `<button class="btn btn-danger btn-sm" onclick="reverseTransaction('${t.id}')">Reverse</button>` : '—'}
+        </td>
+      </tr>`).join('');
+
+    renderPag('txn-pagination', data.page, data.pages, loadAdminTxns);
+  } catch(e) { toast(e.message, 'error'); }
+}
+
+async function reverseTransaction(id) {
+  const reason = prompt('Reason for reversal?');
+  if (!reason) return;
+  try {
+    await apiFetch(`/admin/transactions/${id}/reverse?reason=${encodeURIComponent(reason)}`, { method: 'POST' });
+    toast('Transaction reversed', 'success');
+    loadAdminTxns();
+  } catch(e) { toast(e.message, 'error'); }
+}
+
+// Fraud Cases
+async function loadFraud() {
+  const status = document.getElementById('fraud-status-filter').value;
+  let url = '/admin/fraud-cases?per_page=50';
+  if (status) url += `&status=${status}`;
+
+  try {
+    const data = await apiFetch(url);
+    const tbody = document.getElementById('fraud-tbody');
+    if (!data.items.length) { tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state"><p>No fraud cases</p></div></td></tr>`; return; }
+    tbody.innerHTML = data.items.map(c => `
+      <tr>
+        <td style="font-size:0.85rem">@${c.username}</td>
+        <td style="font-size:0.85rem;max-width:200px">${c.reason}</td>
+        <td><span style="font-family:var(--mono);color:${c.risk_score>=70?'var(--danger)':c.risk_score>=40?'var(--accent3)':'var(--success)'};font-weight:700">${c.risk_score.toFixed(0)}</span></td>
+        <td>${statusBadge(c.status)}</td>
+        <td style="font-size:0.8rem;color:var(--text3)">${fmtDate(c.created_at)}</td>
+        <td>
+          ${c.status === 'open' ? `
+            <div class="action-group">
+              <button class="btn btn-ghost btn-sm" onclick="updateFraud('${c.id}','reviewing')">Review</button>
+              <button class="btn btn-success btn-sm" onclick="updateFraud('${c.id}','resolved')">Resolve</button>
+              <button class="btn btn-ghost btn-sm" onclick="updateFraud('${c.id}','false_positive')">FP</button>
+            </div>` : '—'}
+        </td>
+      </tr>`).join('');
+  } catch(e) { toast(e.message, 'error'); }
+}
+
+async function updateFraud(id, status) {
+  const notes = prompt(`Notes for status "${status}"?`) || '';
+  try {
+    await apiFetch(`/admin/fraud-cases/${id}`, { method: 'PUT', body: JSON.stringify({ status, resolution_notes: notes }) });
+    toast('Case updated', 'success');
+    loadFraud();
+    loadStats();
+  } catch(e) { toast(e.message, 'error'); }
+}
+
+// Audit Logs
+async function loadAudit() {
+  try {
+    const data = await apiFetch('/admin/audit-logs?per_page=50');
+    const tbody = document.getElementById('audit-tbody');
+    if (!data.items.length) { tbody.innerHTML = `<tr><td colspan="5"><div class="empty-state"><p>No logs</p></div></td></tr>`; return; }
+    tbody.innerHTML = data.items.map(l => `
+      <tr>
+        <td style="font-weight:600;font-size:0.85rem">${l.action}</td>
+        <td style="font-size:0.8rem;color:var(--text2)">${l.resource || '—'}</td>
+        <td style="font-size:0.75rem;color:var(--text3);max-width:200px;overflow:hidden;text-overflow:ellipsis">${JSON.stringify(l.details||{})}</td>
+        <td style="font-size:0.8rem;font-family:var(--mono)">${l.ip_address || '—'}</td>
+        <td style="font-size:0.8rem;color:var(--text3)">${fmtDateTime(l.created_at)}</td>
+      </tr>`).join('');
+  } catch(e) { toast(e.message, 'error'); }
+}
+
+function renderPag(id, page, pages, loader) {
+  const el = document.getElementById(id);
+  if (pages <= 1) { el.innerHTML = ''; return; }
+  let html = '';
+  if (page > 1) html += `<button class="page-btn" onclick="${loader.name}(${page-1})">‹</button>`;
+  for (let i = Math.max(1,page-2); i <= Math.min(pages,page+2); i++) {
+    html += `<button class="page-btn ${i===page?'active':''}" onclick="${loader.name}(${i})">${i}</button>`;
+  }
+  if (page < pages) html += `<button class="page-btn" onclick="${loader.name}(${page+1})">›</button>`;
+  el.innerHTML = html;
+}
+
+loadStats();
+loadUsers(1);
+</script>
+</body>
+</html>

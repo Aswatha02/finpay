@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login — FinPay</title>
+<link rel="stylesheet" href="/static/css/app.css?v=2">
+<style>
+  body { display: flex; align-items: center; justify-content: center; min-height: 100vh; background: var(--bg); }
+  .auth-wrap { width: 100%; max-width: 420px; padding: 24px; }
+  .auth-logo { text-align: center; margin-bottom: 32px; }
+  .auth-logo .logo-icon { width: 52px; height: 52px; font-size: 24px; margin: 0 auto 12px; border-radius: 16px; }
+  .auth-logo h1 { font-size: 1.75rem; }
+  .auth-logo p { font-size: 0.875rem; }
+  .auth-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px; }
+  .auth-card h2 { margin-bottom: 6px; }
+  .auth-card .sub { font-size: 0.85rem; color: var(--text2); margin-bottom: 24px; }
+  .auth-footer { text-align: center; margin-top: 20px; font-size: 0.85rem; color: var(--text3); }
+
+  .login-step.hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="auth-logo">
+    <div class="logo-icon flex items-center justify-center" style="display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#3d7fff,#00d4aa);color:white;font-weight:700;margin:0 auto 12px;">F</div>
+    <h1>FinPay</h1>
+    <p>Secure digital payments</p>
+  </div>
+
+  <div class="auth-card">
+    <div id="login-step">
+      <h2>Welcome back</h2>
+      <p class="sub">Sign in to your account</p>
+
+      <div class="form-group">
+        <label class="form-label">Email Address</label>
+        <input type="email" id="email" class="form-control" placeholder="you@example.com" autocomplete="email">
+        <div class="form-error" id="email-err"></div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Password</label>
+        <input type="password" id="password" class="form-control" placeholder="••••••••" autocomplete="current-password">
+        <div class="form-error" id="pass-err"></div>
+      </div>
+
+      <div class="form-error" id="login-err" style="margin-bottom:12px;font-size:0.85rem;"></div>
+
+      <button class="btn btn-primary btn-full" id="login-btn" onclick="doLogin()">
+        Sign In
+      </button>
+
+      <div class="auth-footer">
+        Don't have an account? <a href="/register.html">Create one</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/static/js/app.js?v=4"></script>
+<script>
+  requireGuest();
+
+  function parseJwt(token) {
+    try {
+      const base64Url = token.split('.')[1];
+      const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+      const jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
+        return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+      }).join(''));
+      return JSON.parse(jsonPayload);
+    } catch(e) {
+      console.error('JWT decode error:', e);
+      return null;
+    }
+  }
+
+  async function doLogin() {
+    const email = document.getElementById('email').value.trim();
+    const password = document.getElementById('password').value;
+    const errEl = document.getElementById('login-err');
+    errEl.textContent = '';
+    errEl.classList.remove('show');
+
+    if (!email || !password) {
+      errEl.textContent = 'Please enter email and password';
+      errEl.classList.add('show');
+      return;
+    }
+
+    const btn = document.getElementById('login-btn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Signing in...';
+
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, device_info: navigator.userAgent })
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        errEl.textContent = data.detail || 'Login failed';
+        errEl.classList.add('show');
+        return;
+      }
+
+      // Store tokens
+      localStorage.setItem('fp_token', data.access_token);
+      localStorage.setItem('fp_refresh', data.refresh_token);
+      
+      // Decode JWT to get user info
+      const decodedToken = parseJwt(data.access_token);
+      console.log('Decoded token:', decodedToken);
+      
+      // Create and store user object
+      const user = {
+        id: decodedToken.sub,
+        email: email,
+        role: (decodedToken.role || 'user').toLowerCase(),
+        full_name: email.split('@')[0],
+        username: email.split('@')[0]
+      };
+      localStorage.setItem('fp_user', JSON.stringify(user));
+      console.log('User stored:', user);
+      
+      // Redirect based on role OR email
+      const isAdmin = user.role === 'admin' || user.role === 'ADMIN' || email === 'admin@finpay.com';
+      if (isAdmin) {
+        console.log('Redirecting to admin.html');
+        window.location.href = "/admin.html";
+      } else {
+        console.log('Redirecting to dashboard.html');
+        window.location.href = "/dashboard.html";
+      }
+      
+    } catch (e) {
+      console.error('Login error:', e);
+      errEl.textContent = e.message || 'Something went wrong';
+      errEl.classList.add('show');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = 'Sign In';
+    }
+  }
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter') doLogin();
+  });
+</script>
+</body>
+</html>

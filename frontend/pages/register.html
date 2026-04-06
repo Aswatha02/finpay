@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Register — FinPay</title>
+<link rel="stylesheet" href="/static/css/app.css">
+<style>
+  body { display:flex; align-items:center; justify-content:center; min-height:100vh; padding:24px; }
+  .auth-wrap { width:100%; max-width:480px; }
+  .auth-logo { text-align:center; margin-bottom:28px; }
+  .auth-logo .logo-icon { width:48px;height:48px;font-size:22px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#3d7fff,#00d4aa);color:white;font-weight:700;margin:0 auto 10px; }
+  .auth-card { background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:28px; }
+  .auth-footer { text-align:center;margin-top:16px;font-size:0.85rem;color:var(--text3); }
+  .step { display:none; }
+  .step.active { display:block; }
+  .step-indicator { display:flex;gap:8px;margin-bottom:24px; }
+  .step-dot { flex:1;height:4px;border-radius:2px;background:var(--border);transition:background 0.3s; }
+  .step-dot.done { background:var(--accent); }
+</style>
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="auth-logo">
+    <div class="logo-icon">F</div>
+    <h1>Create Account</h1>
+    <p>Join FinPay today</p>
+  </div>
+
+  <div class="auth-card">
+    <div class="step-indicator">
+      <div class="step-dot done" id="dot-1"></div>
+      <div class="step-dot" id="dot-2"></div>
+    </div>
+
+    <!-- Step 1: Basic Info -->
+    <div class="step active" id="step-1">
+      <h2>Personal Info</h2>
+      <p style="margin-bottom:20px;font-size:0.85rem;">Tell us about yourself</p>
+
+      <div class="form-group">
+        <label class="form-label">Full Name</label>
+        <input type="text" id="full_name" class="form-control" placeholder="Ravi Kumar">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Username</label>
+        <input type="text" id="username" class="form-control" placeholder="ravikumar" autocomplete="off">
+        <div class="form-hint">Used for receiving transfers. Lowercase, no spaces.</div>
+      </div>
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label">Email</label>
+          <input type="email" id="email" class="form-control" placeholder="you@email.com">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Phone</label>
+          <input type="tel" id="phone" class="form-control" placeholder="9876543210">
+        </div>
+      </div>
+      <div class="form-error" id="step1-err" style="margin-bottom:12px"></div>
+      <button class="btn btn-primary btn-full" onclick="goStep2()">Continue →</button>
+    </div>
+
+    <!-- Step 2: Password -->
+    <div class="step" id="step-2">
+      <h2>Set Password</h2>
+      <p style="margin-bottom:20px;font-size:0.85rem;">Create a strong password</p>
+
+      <div class="form-group">
+        <label class="form-label">Password</label>
+        <input type="password" id="password" class="form-control" placeholder="Min 8 characters">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Confirm Password</label>
+        <input type="password" id="confirm_pass" class="form-control" placeholder="Re-enter password">
+      </div>
+      <div class="form-error" id="step2-err" style="margin-bottom:12px"></div>
+      <button class="btn btn-success btn-full" onclick="doRegister()">Create Account ✓</button>
+      <button class="btn btn-ghost btn-full mt-2" onclick="goBack(1)">← Back</button>
+    </div>
+  </div>
+
+  <div class="auth-footer">Already have an account? <a href="/login.html">Sign in</a></div>
+</div>
+
+<script src="/static/js/app.js"></script>
+<script>
+  requireGuest();
+
+  function setStep(n) {
+    document.querySelectorAll('.step').forEach((s,i) => s.classList.toggle('active', i === n-1));
+    [1,2].forEach(i => document.getElementById(`dot-${i}`).classList.toggle('done', i <= n));
+  }
+
+  function showErr(id, msg) {
+    const el = document.getElementById(id);
+    el.textContent = msg;
+    el.classList.add('show');
+  }
+
+  function clearErr(id) {
+    const el = document.getElementById(id);
+    el.textContent = '';
+    el.classList.remove('show');
+  }
+
+  function goStep2() {
+    clearErr('step1-err');
+    const name = document.getElementById('full_name').value.trim();
+    const username = document.getElementById('username').value.trim().toLowerCase();
+    const email = document.getElementById('email').value.trim();
+    const phone = document.getElementById('phone').value.trim();
+
+    if (!name || !username || !email || !phone) return showErr('step1-err', 'All fields are required');
+    if (!/^[a-z0-9_]+$/.test(username)) return showErr('step1-err', 'Username can only contain lowercase letters, numbers, underscores');
+    if (!/\S+@\S+\.\S+/.test(email)) return showErr('step1-err', 'Invalid email address');
+    if (phone.replace(/\D/g,'').length < 10) return showErr('step1-err', 'Enter a valid 10-digit phone number');
+
+    setStep(2);
+  }
+
+  function goBack(n) { setStep(n); }
+
+  async function doRegister() {
+    clearErr('step2-err');
+    const pass = document.getElementById('password').value;
+    const conf = document.getElementById('confirm_pass').value;
+    if (pass.length < 8) return showErr('step2-err', 'Password must be at least 8 characters');
+    if (pass !== conf) return showErr('step2-err', 'Passwords do not match');
+
+    const btn = document.querySelector('#step-2 .btn-success');
+    btn.disabled = true;
+    btn.textContent = 'Creating account...';
+
+    try {
+      const res = await fetch('/api/users/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          full_name: document.getElementById('full_name').value.trim(),
+          username: document.getElementById('username').value.trim().toLowerCase(),
+          email: document.getElementById('email').value.trim(),
+          phone: document.getElementById('phone').value.trim(),
+          password: document.getElementById('password').value
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        const msg = Array.isArray(data.detail)
+          ? data.detail.map(e => e.msg || JSON.stringify(e)).join('; ')
+          : (data.detail || 'Registration failed');
+        showErr('step2-err', msg);
+        return;
+      }
+
+      toast('Account created! Please sign in.', 'success');
+      setTimeout(() => { window.location.href = "/login.html"; }, 2000);
+    } catch(e) {
+      showErr('step2-err', e.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Create Account ✓';
+    }
+  }
+</script>
+</body>
+</html>

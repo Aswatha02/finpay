@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Budget — FinPay</title>
+<link rel="stylesheet" href="/static/css/app.css?v=2">
+<style>
+  .budget-grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;margin-bottom:24px; }
+  .budget-card { background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:20px;position:relative; }
+  .budget-cat { font-size:1.5rem;margin-bottom:8px; }
+  .budget-name { font-weight:700;font-size:1rem;margin-bottom:4px; }
+  .budget-amounts { display:flex;justify-content:space-between;margin-bottom:8px; }
+  .budget-spent { font-family:var(--mono);font-size:0.9rem;font-weight:600; }
+  .budget-total { font-size:0.8rem;color:var(--text3); }
+  .budget-delete { position:absolute;top:12px;right:12px;background:none;border:none;color:var(--text3);cursor:pointer;font-size:1.1rem;opacity:0.5; }
+  .budget-delete:hover { opacity:1;color:var(--danger); }
+</style>
+</head>
+<body>
+<div class="app-layout">
+  <div id="sidebar-root"></div>
+  <div class="main-content">
+    <div id="topbar-root"></div>
+    <div class="page-content">
+
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px">
+        <div>
+          <h2>Budget Manager</h2>
+          <p>Track spending by category</p>
+        </div>
+        <button class="btn btn-primary" onclick="openModal()">+ New Budget</button>
+      </div>
+
+      <!-- Active Budgets -->
+      <div id="budget-grid" class="budget-grid">
+        <div class="loading-overlay" style="grid-column:1/-1"><div class="spinner"></div></div>
+      </div>
+
+      <!-- Spending Analytics -->
+      <div class="card">
+        <div class="card-header"><h3>Spending Breakdown</h3></div>
+        <div id="analytics-content"><div class="loading-overlay"><div class="spinner"></div></div></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- Create Budget Modal -->
+<div class="modal-overlay" id="budget-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Create Budget</h3>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Category</label>
+      <select id="b-category" class="form-control">
+        <option value="Food">🍔 Food</option>
+        <option value="Shopping">🛍️ Shopping</option>
+        <option value="Travel">✈️ Travel</option>
+        <option value="Bills">💡 Bills & Utilities</option>
+        <option value="Entertainment">🎬 Entertainment</option>
+        <option value="Health">🏥 Health</option>
+        <option value="Education">📚 Education</option>
+        <option value="Other">📦 Other</option>
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Budget Amount (₹)</label>
+      <div class="input-group">
+        <span class="input-prefix">₹</span>
+        <input type="number" id="b-amount" class="form-control" placeholder="5000">
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="form-group">
+        <label class="form-label">Period</label>
+        <select id="b-period" class="form-control">
+          <option value="monthly">Monthly</option>
+          <option value="weekly">Weekly</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Alert at (%)</label>
+        <input type="number" id="b-alert" class="form-control" value="80" min="10" max="100">
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="form-group">
+        <label class="form-label">Start Date</label>
+        <input type="date" id="b-start" class="form-control">
+      </div>
+      <div class="form-group">
+        <label class="form-label">End Date</label>
+        <input type="date" id="b-end" class="form-control">
+      </div>
+    </div>
+
+    <div class="form-group" style="display:flex;align-items:center;gap:10px">
+      <input type="checkbox" id="b-rollover" style="width:16px;height:16px;accent-color:var(--accent)">
+      <label for="b-rollover" style="font-size:0.875rem;color:var(--text2);cursor:pointer">Rollover unused budget to next period</label>
+    </div>
+
+    <div class="form-error" id="b-err" style="margin-bottom:10px"></div>
+    <button class="btn btn-primary btn-full" onclick="createBudget()">Create Budget</button>
+  </div>
+</div>
+
+<script src="/static/js/app.js?v=2"></script>
+<script ></script>
+<script>
+initPage('budget', 'Budget');
+
+const catEmojis = { Food:'🍔', Shopping:'🛍️', Travel:'✈️', Bills:'💡', Entertainment:'🎬', Health:'🏥', Education:'📚', Other:'📦' };
+
+// Set default dates
+const today = new Date();
+const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+const endOfMonth = new Date(today.getFullYear(), today.getMonth()+1, 0);
+document.getElementById('b-start').value = startOfMonth.toISOString().split('T')[0];
+document.getElementById('b-end').value = endOfMonth.toISOString().split('T')[0];
+
+function openModal() { document.getElementById('budget-modal').classList.add('open'); }
+function closeModal() { document.getElementById('budget-modal').classList.remove('open'); }
+document.getElementById('budget-modal').addEventListener('click', e => { if(e.target === document.getElementById('budget-modal')) closeModal(); });
+
+async function loadBudgets() {
+  try {
+    console.log('=== LOADING BUDGETS ===');
+    
+    // Add cache-busting
+    const timestamp = Date.now();
+    const data = await apiFetch('/budgets/analytics?t=' + timestamp);
+    const grid = document.getElementById('budget-grid');
+    
+    console.log('GET Response timestamp:', timestamp);
+    console.log('GET Response:', data);
+    console.log('GET Response type:', typeof data);
+    console.log('GET Is Array:', Array.isArray(data));
+    
+    if (data && Array.isArray(data)) {
+      console.log('GET Budget count:', data.length);
+      console.log('GET Budget categories:', data.map(b => b.category));
+      console.log('GET Budget IDs:', data.map(b => b.id));
+    }
+    
+    if (!data || !Array.isArray(data) || data.length === 0) {
+      console.log('No budgets to display');
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">
+        <div class="empty-icon">📊</div>
+        <p>No budgets yet. Create one to start tracking your spending.</p>
+      </div>`;
+      document.getElementById('analytics-content').innerHTML = '<div class="empty-state"><p>No budget data available.</p></div>';
+      return;
+    }
+
+    console.log('Rendering', data.length, 'budgets');
+    
+    grid.innerHTML = data.map((b, index) => {
+      console.log(`Rendering budget ${index}:`, b.category, b.id);
+      const pct = Math.min(b.percent_used || 0, 100);
+      const alertAt = b.alert_at_percent || 80;
+      const cls = pct >= 100 ? 'red' : pct >= alertAt ? 'yellow' : 'green';
+      const emoji = catEmojis[b.category] || '📦';
+      const category = b.category || 'Unknown';
+      const spent = b.spent || 0;
+      const amount = b.amount || 0;
+      const remaining = b.remaining || (amount - spent);
+      return `
+        <div class="budget-card" data-id="${b.id}">
+          <div class="budget-cat">${emoji}</div>
+          <div class="budget-name">${category}</div>
+          <div class="budget-amounts">
+            <div>
+              <div class="budget-spent" style="color:${pct>=100?'var(--danger)':pct>=alertAt?'var(--accent3)':'var(--text)'}">
+                ${fmtMoney(spent)}
+              </div>
+              <div class="budget-total">of ${fmtMoney(amount)}</div>
+            </div>
+            <div style="text-align:right">
+              <div style="font-size:1.1rem;font-weight:700;font-family:var(--mono)">${pct.toFixed(0)}%</div>
+              <div style="font-size:0.75rem;color:var(--text3)">used</div>
+            </div>
+          </div>
+          <div class="progress-bar"><div class="progress-fill ${cls}" style="width:${pct}%"></div></div>
+          <div style="font-size:0.75rem;color:var(--text3);margin-top:8px">Remaining: <strong style="color:var(--text2)">${fmtMoney(remaining)}</strong></div>
+        </div>`;
+    }).join('');
+
+    // Analytics bar chart
+    const total = data.reduce((s,b) => s + (b.spent || 0), 0) || 1;
+    document.getElementById('analytics-content').innerHTML = data.map(b => {
+      const spent = b.spent || 0;
+      const pct = total > 0 ? (spent / total * 100).toFixed(1) : 0;
+      const percentUsed = b.percent_used || 0;
+      const alertAt = b.alert_at_percent || 80;
+      const cls = percentUsed >= 100 ? 'red' : percentUsed >= alertAt ? 'yellow' : 'blue';
+      return `
+        <div style="margin-bottom:16px">
+          <div style="display:flex;justify-content:space-between;margin-bottom:5px">
+            <span style="font-weight:600;font-size:0.9rem">${catEmojis[b.category]||''} ${b.category || 'Unknown'}</span>
+            <span style="font-size:0.85rem;font-family:var(--mono)">${fmtMoney(spent)} <span style="color:var(--text3)">(${pct}%)</span></span>
+          </div>
+          <div class="progress-bar" style="height:10px">
+            <div class="progress-fill ${cls}" style="width:${pct}%"></div>
+          </div>
+        </div>`;
+    }).join('');
+    
+    console.log('=== DONE RENDERING ===');
+
+  } catch(e) { 
+    console.error('Budget loading error:', e);
+    toast('Error loading budgets: ' + e.message, 'error');
+  }
+}
+
+async function createBudget() {
+  const errEl = document.getElementById('b-err');
+  errEl.textContent = ''; errEl.classList.remove('show');
+
+  const amount = parseFloat(document.getElementById('b-amount').value);
+  const start = document.getElementById('b-start').value;
+  const end = document.getElementById('b-end').value;
+
+  if (!amount || amount <= 0) { errEl.textContent = 'Enter a valid amount'; errEl.classList.add('show'); return; }
+  if (!start || !end) { errEl.textContent = 'Select start and end dates'; errEl.classList.add('show'); return; }
+  if (new Date(start) >= new Date(end)) { errEl.textContent = 'End date must be after start date'; errEl.classList.add('show'); return; }
+
+  try {
+    console.log('=== CREATING BUDGET ===');
+    
+    const response = await apiFetch('/budgets', {
+      method: 'POST',
+      body: JSON.stringify({
+        category: document.getElementById('b-category').value,
+        amount,
+        period: document.getElementById('b-period').value,
+        alert_at_percent: parseInt(document.getElementById('b-alert').value),
+        rollover: document.getElementById('b-rollover').checked,
+        start_date: new Date(start).toISOString(),
+        end_date: new Date(end).toISOString()
+      })
+    });
+    
+    console.log('POST Response:', response);
+    console.log('POST Response type:', typeof response);
+    console.log('POST Response isArray:', Array.isArray(response));
+    console.log('POST Response keys:', response ? Object.keys(response) : 'null');
+    
+    // Check if response has 'budget' key or is an array
+    if (Array.isArray(response)) {
+      console.error('ERROR: POST returned array instead of object!');
+      console.error('This means the backend may have returned cached data.');
+    } else if (response && response.budget) {
+      console.log('SUCCESS: Created budget ID:', response.budget.id);
+    }
+    
+    closeModal();
+    toast('Budget created!', 'success');
+    
+    // Force immediate refresh with cache-busting
+    console.log('=== REFRESHING BUDGET LIST ===');
+    setTimeout(() => {
+      loadBudgets();
+    }, 500);
+    
+  } catch(e) { 
+    console.error('Budget creation error:', e);
+    errEl.textContent = e.message; 
+    errEl.classList.add('show'); 
+  }
+}
+
+loadBudgets();
+</script>
+</body>
+</html>
