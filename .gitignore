@@ -1,50 +1,11 @@
-# Environment files (secrets)
 .env
 .env.local
-
-# Python
 __pycache__/
 *.pyc
-*.pyo
-*.pyd
-.Python
-*.so
-
-# Test and debug files
 test_*.py
 debug_*.py
 demo_*.py
-verify_*.py
 *_test.py
-*_fix.py
-*_final.py
-*_complete.py
-*_simple.py
-*_working.py
-budget_router_fixed.py
-final_solution_status.py
-final_status_report.py
-complete_test.py
-comprehensive_test.py
-simple_test.py
-api_fixes_summary.py
-admin_setup_guide.py
-audit_*.py
-ENHANCED_NOTIFICATIONS_SUMMARY.md
-FILE_STRUCTURE.md
-TODO.md
-
-# Docker volumes
-postgres-data/
-volumes/
 *.volume
-
-# IDE
 .vscode/
-.idea/
-*.swp
-*.swo
-
-# OS
 .DS_Store
-Thumbs.db

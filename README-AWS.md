@@ -9,7 +9,46 @@ Complete guide for deploying FinPay to AWS EC2 with Docker.
 - Domain name (optional, for HTTPS)
 - 8GB+ free disk space
 
-## Quick Start
+## Free Tier Deployment (t2.micro/t3.micro)
+
+For demo/testing on AWS Free Tier (1GB RAM):
+
+### 1. Launch Free Tier Instance
+
+```bash
+1. Launch Ubuntu 22.04 LTS
+2. Instance type: t2.micro or t3.micro (free tier eligible)
+3. Security group:
+   - SSH (22) from My IP
+   - HTTP (80) from Anywhere
+4. Storage: 8 GB gp2 (free tier includes 30GB)
+5. Click Launch
+```
+
+### 2. Deploy with Free Tier Compose
+
+```bash
+# After cloning and setting up .env.aws
+docker compose -f docker-compose.aws-free.yml up -d --build
+```
+
+**What's different in free tier:**
+- Single shared PostgreSQL database (instead of 6 separate)
+- No fraud service (runs in-app logic only)
+- No admin service (admin functions disabled)
+- Memory limits on all containers (fits in 1GB RAM)
+
+### 3. Limitations
+
+- Slower performance
+- Not suitable for production load
+- Good for demo/presentation only
+
+---
+
+## Standard Deployment (t3.medium+)
+
+For production use with full services.
 
 ### 1. Launch EC2 Instance
 
