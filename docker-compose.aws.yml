@@ -1,0 +1,314 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  FinPay — AWS EC2 Production Deployment Configuration
+#  Single-server deployment with all services on one EC2 instance
+# ─────────────────────────────────────────────────────────────────────────────
+
+version: "3.9"
+
+volumes:
+  auth-db-data:
+  user-db-data:
+  txn-db-data:
+  fraud-db-data:
+  notif-db-data:
+  admin-db-data:
+  kyc-uploads:
+  certbot-data:
+  certbot-www:
+
+services:
+
+  # ── Databases ─────────────────────────────────────────────────────────────
+  auth-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: finpay
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: auth_db
+    volumes:
+      - auth-db-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finpay -d auth_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  user-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: finpay
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: user_db
+    volumes:
+      - user-db-data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finpay -d user_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  txn-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: finpay
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: txn_db
+    volumes:
+      - txn-db-data:/var/lib/postgresql/data
+    ports:
+      - "5434:5432"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finpay -d txn_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  fraud-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: finpay
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: fraud_db
+    volumes:
+      - fraud-db-data:/var/lib/postgresql/data
+    ports:
+      - "5435:5432"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finpay -d fraud_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  notif-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: finpay
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: notif_db
+    volumes:
+      - notif-db-data:/var/lib/postgresql/data
+    ports:
+      - "5436:5432"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finpay -d notif_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  admin-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: finpay
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: admin_db
+    volumes:
+      - admin-db-data:/var/lib/postgresql/data
+    ports:
+      - "5437:5432"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finpay -d admin_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Microservices ─────────────────────────────────────────────────────────
+  auth-service:
+    build: ./services/auth-service
+    environment:
+      DATABASE_URL: postgresql://finpay:${DB_PASSWORD}@auth-db:5432/auth_db
+      SECRET_KEY: ${AUTH_SECRET_KEY}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
+      NOTIFICATION_SERVICE_URL: http://localhost:8005
+      USER_SERVICE_URL: http://localhost:8002
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    ports:
+      - "8001:8001"
+    depends_on:
+      auth-db:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  user-service:
+    build: ./services/user-service
+    environment:
+      DATABASE_URL: postgresql://finpay:${DB_PASSWORD}@user-db:5432/user_db
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
+      AUTH_SERVICE_URL: http://localhost:8001
+      NOTIFICATION_SERVICE_URL: http://localhost:8005
+      KYC_UPLOAD_DIR: /uploads/kyc
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_REGION: ${AWS_REGION:-ap-south-1}
+      S3_BUCKET: ${S3_BUCKET:-finpay-kyc-docs}
+      USE_S3: ${USE_S3:-false}
+    volumes:
+      - kyc-uploads:/uploads/kyc
+    ports:
+      - "8002:8002"
+    depends_on:
+      user-db:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  transaction-service:
+    build: ./services/transaction-service
+    environment:
+      DATABASE_URL: postgresql://finpay:${DB_PASSWORD}@txn-db:5432/txn_db
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
+      AUTH_SERVICE_URL: http://localhost:8001
+      USER_SERVICE_URL: http://localhost:8002
+      FRAUD_SERVICE_URL: http://localhost:8004
+      NOTIFICATION_SERVICE_URL: http://localhost:8005
+      DAILY_LIMIT_BASIC: ${DAILY_LIMIT_BASIC:-10000}
+      DAILY_LIMIT_FULL: ${DAILY_LIMIT_FULL:-100000}
+      MIN_AMOUNT: ${MIN_AMOUNT:-1}
+      MAX_SINGLE: ${MAX_SINGLE:-50000}
+    ports:
+      - "8003:8003"
+    depends_on:
+      txn-db:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  fraud-service:
+    build: ./services/fraud-service
+    environment:
+      DATABASE_URL: postgresql://finpay:${DB_PASSWORD}@fraud-db:5432/fraud_db
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
+      NOTIFICATION_SERVICE_URL: http://localhost:8005
+      TRANSACTION_SERVICE_URL: http://localhost:8003
+      MAX_TXN_PER_HOUR: ${MAX_TXN_PER_HOUR:-10}
+      FRAUD_AMOUNT_THRESHOLD: ${FRAUD_AMOUNT_THRESHOLD:-25000}
+    ports:
+      - "8004:8004"
+    depends_on:
+      fraud-db:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8004/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  notification-service:
+    build: ./services/notification-service
+    environment:
+      DATABASE_URL: postgresql://finpay:${DB_PASSWORD}@notif-db:5432/notif_db
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
+      AUTH_SERVICE_URL: http://localhost:8001
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    ports:
+      - "8005:8005"
+    depends_on:
+      notif-db:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8005/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  admin-service:
+    build: ./services/admin-service
+    environment:
+      DATABASE_URL: postgresql://finpay:${DB_PASSWORD}@admin-db:5432/admin_db
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
+      AUTH_SERVICE_URL: http://localhost:8001
+      USER_SERVICE_URL: http://localhost:8002
+      TRANSACTION_SERVICE_URL: http://localhost:8003
+      FRAUD_SERVICE_URL: http://localhost:8004
+      NOTIFICATION_SERVICE_URL: http://localhost:8005
+    ports:
+      - "8006:8006"
+    depends_on:
+      admin-db:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+      transaction-service:
+        condition: service_healthy
+      fraud-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8006/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # ── Nginx Gateway (with SSL support) ──────────────────────────────────────
+  gateway:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./gateway/nginx/nginx.aws.conf:/etc/nginx/nginx.conf:ro
+      - ./frontend:/usr/share/nginx/html:ro
+      - certbot-data:/etc/letsencrypt:ro
+      - certbot-www:/var/www/certbot:ro
+    depends_on:
+      - auth-service
+      - user-service
+      - transaction-service
+      - fraud-service
+      - notification-service
+      - admin-service
+    restart: unless-stopped
+
+  # ── Certbot for SSL (optional, uncomment for HTTPS) ───────────────────────
+  # certbot:
+  #   image: certbot/certbot
+  #   volumes:
+  #     - certbot-data:/etc/letsencrypt
+  #     - certbot-www:/var/www/certbot
+  #   entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew; sleep 12h & wait $${!}; done;'"

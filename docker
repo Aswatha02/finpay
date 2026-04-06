@@ -1,0 +1,10 @@
+      PID    PPID    PGID     WINPID   TTY         UID    STIME COMMAND
+     1442       1    1442      39748  cons1     197609 20:10:01 /usr/bin/bash
+     1711       1    1711      39992  cons6     197609 21:13:45 /usr/bin/bash
+     1814       1    1814      26184  cons7     197609 22:35:02 /usr/bin/bash
+     1863    1814    1863       4072  cons7     197609 22:35:19 /usr/bin/PS
+     1454       1    1454      28628  cons5     197609 20:10:01 /usr/bin/bash
+     1441       1    1441      19348  cons0     197609 20:10:01 /usr/bin/bash
+     1444       1    1444      28228  cons4     197609 20:10:01 /usr/bin/bash
+     1445       1    1445      19612  cons3     197609 20:10:01 /usr/bin/bash
+     1443       1    1443      16524  cons2     197609 20:10:01 /usr/bin/bash
